@@ -19,6 +19,20 @@
   when: stat_os_vars_file.stat.exists
   tags: always
 
+- name: 'check vars env file'
+  stat:
+    path: '{{ role_path }}/vars/vars-{{ env | default("") }}.yml'
+  register: stat_os_vault_file
+  delegate_to: localhost
+  connection: local
+  tags: always
+
+- name: 'load encrypted variables env'
+  include_vars:
+    file: '{{ role_path }}/vars/vars-{{ env | default("") }}.yml'
+  when: stat_os_vault_file.stat.exists
+  tags: always
+
 - name: 'check vault file'
   stat:
     path: '{{ role_path }}/vars/vault.yml'
@@ -33,3 +47,16 @@
   when: stat_os_vault_file.stat.exists
   tags: always
 
+- name: 'check vault env file'
+  stat:
+    path: '{{ role_path }}/vars/vault-{{ env | default("") }}.yml'
+  register: stat_os_vault_file
+  delegate_to: localhost
+  connection: local
+  tags: always
+
+- name: 'load encrypted vault env variables'
+  include_vars:
+    file: '{{ role_path }}/vars/vault-{{ env | default("") }}.yml'
+  when: stat_os_vault_file.stat.exists
+  tags: always

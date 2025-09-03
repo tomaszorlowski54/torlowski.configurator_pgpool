@@ -1,0 +1,7 @@
+# TYPE  DATABASE        USER            ADDRESS                 METHOD
+
+# "local" is for Unix domain socket connections only
+local   all             all                                     peer
+# enabled connections
+host    all             all             samenet                 scram-sha-256
+host    replication     all             samenet                 scram-sha-256

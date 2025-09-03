@@ -12,3 +12,9 @@
 - import_tasks: common_tasks.yml
 - import_tasks: rocky.yml
 - import_tasks: debian.yml
+
+- import_tasks: configure_pgpool.yml
+- import_tasks: init_pgpool_cluster.yml
+
+# services handling
+- import_tasks: services.yml

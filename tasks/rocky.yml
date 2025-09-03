@@ -1,0 +1,42 @@
+
+
+- name: install python3-psycopg2
+  yum:
+    name: python3-psycopg2
+    state: present
+  become: true
+  tags: configure_pgpool
+
+# prepare firewalld
+- name: Ensure PostgreSQL service is allowed
+  ansible.posix.firewalld:
+    service: postgresql
+    permanent: true
+    state: enabled
+    immediate: yes
+    zone: public
+  become: true
+  tags: configure_pgpool
+
+- name: Open Pgpool ports for subnet only
+  ansible.posix.firewalld:
+    rich_rule: 'rule family="ipv4" source address="{{ pgpool_netmask }}" port port="{{ item.port }}" protocol="{{ item.protocol }}" accept'
+    permanent: true
+    state: enabled
+    immediate: yes
+    zone: public
+  loop:
+    - { port: 9999, protocol: tcp }
+    - { port: 9898, protocol: tcp }
+    - { port: 9000, protocol: tcp }
+    - { port: 9694, protocol: udp }
+    - { port: 5432, protocol: tcp }
+  become: true
+  tags: configure_pgpool
+
+
+
+- name: Reload firewalld to apply changes
+  ansible.builtin.command: firewall-cmd --reload
+  become: true
+  tags: configure_pgpool

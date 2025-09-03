@@ -1,0 +1,105 @@
+
+---
+# switch off postgres on node2 and node3
+# restart postgrs on node1
+- name: restart postgres service
+  systemd:
+    name: "{{ postgres_service }}"
+    state: restarted
+  become: true
+  tags: init_cluster
+
+- name: stop postgres service on node2
+  systemd:
+    name: "{{ postgres_service }}"
+    state: stopped
+  become: true
+  delegate_to: "{{ server_2.ip }}"
+  tags: init_cluster
+
+- name: stop postgres service on node3
+  systemd:
+    name: "{{ postgres_service }}"
+    state: stopped
+  become: true
+  delegate_to: "{{ server_3.ip }}"
+  tags: init_cluster
+
+
+# rstart pgpool on node 1,2,3
+- name: restart pgpool service on node 1
+  systemd:
+    name: "{{ pgpool_service }}"
+    state: restarted
+  become: true
+  tags: init_cluster
+
+
+- name: restart pgpool service on node 2
+  systemd:
+    name: "{{ pgpool_service }}"
+    state: restarted
+  become: true
+  delegate_to: "{{ server_2.ip }}"
+  tags: init_cluster
+
+- name: restart pgpool service on node 3
+  systemd:
+    name: "{{ pgpool_service }}"
+    state: restarted
+  become: true
+  delegate_to: "{{ server_2.ip }}"
+  tags: init_cluster
+
+- name: Wait for 60 seconds for watchdog init
+  ansible.builtin.pause:
+    seconds: 60
+    prompt: "Waiting for 60 seconds before next task..."
+  become: true
+  tags: init_cluster
+
+# get nodes ID's
+- name: Get node-2 ID
+  set_fact:
+    node1_id: "{{ pgpool_id | selectattr('name', 'equalto', server_1.name) | map(attribute='id') | first }}"  
+    node2_id: "{{ pgpool_id | selectattr('name', 'equalto', server_2.name) | map(attribute='id') | first }}"
+    node3_id: "{{ pgpool_id | selectattr('name', 'equalto', server_3.name) | map(attribute='id') | first }}"
+  become: true
+  tags: init_cluster
+
+# synchronize node2
+# pcp_recovery_node -h 192.168.1.48 -p 9898 -U pgpool -n 1
+- name: init node 2
+  shell: |
+    pcp_recovery_node -h {{ pgpool_vip_ip }} -p 9898 -U pgpool -n {{ node2_id }}
+  become: true
+  tags: init_cluster
+
+- name: Wait for 30 seconds for init
+  ansible.builtin.pause:
+    seconds: 30
+    prompt: "Waiting for 30 seconds before next task..."
+  become: true
+  tags: init_cluster
+
+# synchronize node3
+# pcp_recovery_node -h 192.168.1.48 -p 9898 -U pgpool -n 2
+- name: init node 3
+  shell: |
+    pcp_recovery_node -h {{ pgpool_vip_ip }} -p 9898 -U pgpool -n {{ node3_id }}
+  become: true
+  tags: init_cluster
+
+- name: Wait for 30 seconds for init
+  ansible.builtin.pause:
+    seconds: 30
+    prompt: "Waiting for 30 seconds before next task..."
+  become: true
+  tags: init_cluster
+# show pool status
+# pcp_recovery_node -h 192.168.1.48 -p 9898 -U pgpool -n 2
+- name: show instances
+  shell: |
+    psql -h {{ pgpool_vip_ip }} -p 9999 -U pgpool postgres -c "show pool_nodes"
+  become: true
+  tags: init_cluster

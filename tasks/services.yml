@@ -1,0 +1,28 @@
+- name: reload postgres service
+  systemd:
+    name: "{{ postgres_service }}"
+    state: reloaded
+  become: true
+  tags: configure_pgpool
+
+- name: reload postgres service
+  systemd:
+    name: "{{ pgpool_service }}"
+    enabled: true
+  become: true
+  tags: configure_pgpool
+
+
+- name: restart pgpool service
+  systemd:
+    name: "{{ pgpool_service }}"
+    state: restarted
+  become: true
+  tags: restart_pgpool
+
+- name: restart postgres service
+  systemd:
+    name: "{{ postgres_service }}"
+    state: restarted
+  become: true
+  tags: restart_postgres

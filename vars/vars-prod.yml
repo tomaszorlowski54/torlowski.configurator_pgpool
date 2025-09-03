@@ -1,0 +1,118 @@
+---
+# defaults file for torlowski.configurator_pgpool
+
+postgres_listen_address: "*"
+postgres_archive_dir: "/var/lib/pgsql/archivedir"
+postgres_home_dir: "/var/lib/pgsql"
+postgres_password_encryption: "scram-sha-256"
+postgres_version: 16
+postgres_service: "postgresql-{{ postgres_version }}"
+
+postgres_data_dir: "/var/lib/pgsql/{{ postgres_version }}/data"
+postgresql_config_file: "{{ postgres_data_dir }}/postgresql.conf"
+pghba_config_file: "{{ postgres_data_dir }}/pg_hba.conf"
+
+pgpool_service: "pgpool"
+pgpool_dir: /etc/pgpool-II
+
+pgpool_vip_ip: "192.168.1.48"
+pgpool_vip_interface: 'ens18'
+pgpool_vip_mask: '24'
+
+server_1:
+    name: fg-db-1
+    ip: 192.168.1.45
+server_2:
+    name: fg-db-2
+    ip: 192.168.1.46
+server_3:
+    name: fg-db-3
+    ip: 192.168.1.47
+
+hosts_block: |
+  {{ server_1.ip }} {{ server_1.name }}
+  {{ server_2.ip }} {{ server_2.name }}
+  {{ server_3.ip }} {{ server_3.name }}
+
+pgpass_block: |
+  #hostname          :port:database   :username   :password
+  {{ server_1.name }}:5432:replication:repl:{{ postgres_password_repl }}
+  {{ server_2.name }}:5432:replication:repl:{{ postgres_password_repl }}
+  {{ server_3.name }}:5432:replication:repl:{{ postgres_password_repl }}
+  {{ server_1.name }}:5432:postgres:postgres:{{ postgres_password_postgres }}
+  {{ server_2.name }}:5432:postgres:postgres:{{ postgres_password_postgres }}
+  {{ server_3.name }}:5432:postgres:postgres:{{ postgres_password_postgres }}
+  {{ server_1.ip }}:5432:replication:repl:{{ postgres_password_repl }}
+  {{ server_2.ip }}:5432:replication:repl:{{ postgres_password_repl }}
+  {{ server_3.ip }}:5432:replication:repl:{{ postgres_password_repl }}
+  {{ server_1.ip }}:5432:postgres:postgres:{{ postgres_password_postgres }}
+  {{ server_2.ip }}:5432:postgres:postgres:{{ postgres_password_postgres }}
+  {{ server_3.ip }}:5432:postgres:postgres:{{ postgres_password_postgres }}
+  {{ pgpool_vip_ip }}:5432:replication:repl:{{ postgres_password_repl }}
+  {{ pgpool_vip_ip }}:5432:postgres:postgres:{{ postgres_password_postgres }}
+  {{ pgpool_vip_ip }}:9999:postgres:pgpool:{{ postgres_password_pgpool }}
+
+pgpool_id:
+  - name: "{{ server_1.name }}"
+    id: 0
+  - name: "{{ server_2.name }}"
+    id: 1
+  - name: "{{ server_3.name }}"
+    id: 2
+
+postgres_sudoers_block: |
+  postgres ALL=NOPASSWD: /sbin/ip
+  postgres ALL=NOPASSWD: /usr/sbin/arping
+
+pgpool_backend_setup: |
+  backend_hostname0 = '{{ server_1.name }}'
+  backend_port0 = 5432
+  backend_weight0 = 1
+  backend_data_directory0 = '/var/lib/pgsql/{{ postgres_version }}/data'
+  backend_flag0 = 'ALLOW_TO_FAILOVER'
+
+  backend_hostname1 = '{{ server_2.name }}'
+  backend_port1 = 5432
+  backend_weight1 = 1
+  backend_data_directory1 = '/var/lib/pgsql/{{ postgres_version }}/data'
+  backend_flag1 = 'ALLOW_TO_FAILOVER'
+
+  backend_hostname2 = '{{ server_3.name }}'
+  backend_port2 = 5432
+  backend_weight2 = 1
+  backend_data_directory2 = '/var/lib/pgsql/{{ postgres_version }}/data'
+  backend_flag2 = 'ALLOW_TO_FAILOVER'
+
+  backend_application_name0 = '{{ server_1.name }}'
+  backend_application_name1 = '{{ server_2.name }}'
+  backend_application_name2 = '{{ server_3.name }}'
+
+watchdog_block: |
+  hostname0 = '{{ server_1.name }}'
+  wd_port0 = 9000
+  pgpool_port0 = 9999
+
+  hostname1 = '{{ server_2.name }}'
+  wd_port1 = 9000
+  pgpool_port1 = 9999
+
+  hostname2 = '{{ server_3.name }}'
+  wd_port2 = 9000
+  pgpool_port2 = 9999
+  
+  wd_lifecheck_method = 'heartbeat'
+  wd_interval = 10
+
+  heartbeat_hostname0 = '{{ server_1.name }}'
+  heartbeat_port0 = 9694
+  heartbeat_device0 = ''
+  heartbeat_hostname1 = '{{ server_2.name }}'
+  heartbeat_port1 = 9694
+  heartbeat_device1 = ''
+  heartbeat_hostname2 = '{{ server_3.name }}'
+  heartbeat_port2 = 9694
+  heartbeat_device2 = ''
+  wd_heartbeat_keepalive = 2
+  wd_heartbeat_deadtime = 30
+
+  wd_escalation_command = '{{ pgpool_dir  }}/escalation.sh'

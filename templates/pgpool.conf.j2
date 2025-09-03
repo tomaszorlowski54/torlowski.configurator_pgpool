@@ -1,0 +1,52 @@
+# network block
+listen_addresses = '*'
+port = 9999
+
+# replication block
+backend_clustering_mode = 'streaming_replication'
+sr_check_user = 'pgpool'
+sr_check_password = ''
+
+# healthcheck block
+health_check_period = 5
+health_check_timeout = 30
+health_check_user = 'pgpool'
+health_check_password = ''
+health_check_max_retries = 3
+
+# backend block
+{{ pgpool_backend_setup }}
+
+# failover block
+failover_command = '/etc/pgpool-II/failover.sh %d %h %p %D %m %H %M %P %r %R %N %S'
+follow_primary_command = '/etc/pgpool-II/follow_primary.sh %d %h %p %D %m %H %M %P %r %R'
+
+# log block
+log_destination = 'stderr'
+logging_collector = on
+log_directory = '/var/log/pgpool_log'
+log_filename = 'pgpool-%Y-%m-%d_%H%M%S.log'
+log_truncate_on_rotation = on
+log_rotation_age = 1d
+log_rotation_size = 10MB
+
+# recovery block
+recovery_user = 'postgres'
+recovery_password = ''
+recovery_1st_stage_command = 'recovery_1st_stage'
+
+# watchdog
+use_watchdog = on
+delegate_IP = '{{ pgpool_vip_ip }}'
+if_up_cmd = '/usr/bin/sudo /sbin/ip addr add $_IP_$/24 dev {{ pgpool_vip_interface }} label {{ pgpool_vip_interface }}:0'
+if_down_cmd = '/usr/bin/sudo /sbin/ip addr del $_IP_$/24 dev {{ pgpool_vip_interface }}'
+arping_cmd = '/usr/bin/sudo /usr/sbin/arping -U $_IP_$ -w 1 -I {{ pgpool_vip_interface }}'
+if_cmd_path = '/sbin'
+arping_path = '/usr/sbin'
+
+{{ watchdog_block }}
+
+# other
+enable_pool_hba = on
+pcp_listen_addresses = '*'
+pcp_port = 9898

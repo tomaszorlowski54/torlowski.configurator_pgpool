@@ -1,0 +1,497 @@
+
+---
+# open postgres listen address
+- name: Ensure postgress listen on address it should
+  ansible.builtin.lineinfile:
+    path: "{{ postgresql_config_file }}"
+    regexp: '^listen_addresses(.*)'
+    line: listen_addresses = '{{ postgres_listen_address }}'
+  become: true
+  tags: configure_pgpool
+
+# insert postgres replication block
+- name: Insert replication block
+  ansible.builtin.blockinfile:
+    path: "{{ postgresql_config_file }}"
+    marker: "# {mark} replication block"
+    block: |
+      # replication block
+      archive_mode = on
+      archive_command = 'cp "%p" "{{ postgres_archive_dir }}/%f"'
+      max_wal_senders = 10
+      max_replication_slots = 10
+      wal_level = replica
+      hot_standby = on
+      wal_log_hints = on
+  become: true
+  tags: configure_pgpool
+
+# prepare postgres and pgpool users and access
+- name: Set password_encryption in postgresql.conf
+  ansible.builtin.lineinfile:
+    path: "{{ postgresql_config_file }}"
+    regexp: '^password_encryption'
+    line: "password_encryption = '{{ postgres_password_encryption }}'"
+  become: true
+  tags: configure_pgpool
+
+- name: Ensure pgpool role exists
+  community.postgresql.postgresql_user:
+    name: pgpool
+    password: "{{ postgres_password_pgpool }}"
+    role_attr_flags: "LOGIN"
+  become: true
+  become_user: postgres
+  tags: configure_pgpool
+
+- name: Grant pg_monitor role to pgpool user
+  community.postgresql.postgresql_membership:
+    groups: pg_monitor
+    target_roles: pgpool
+    state: present
+  become: true
+  become_user: postgres
+  tags: configure_pgpool
+
+- name: Ensure replication role exists
+  community.postgresql.postgresql_user:
+    name: repl
+    password: "{{ postgres_password_repl }}"
+    role_attr_flags: "REPLICATION,LOGIN"
+  become: true
+  become_user: postgres
+  tags: configure_pgpool
+
+- name: Ensure postgres superuser password is set
+  community.postgresql.postgresql_user:
+    name: postgres
+    password: "{{ postgres_password_postgres }}"
+    role_attr_flags: SUPERUSER
+  become: true
+  become_user: postgres
+  tags: configure_pgpool
+
+- name: send new pg_hba.conf
+  template:
+    src: pg_hba.conf.j2
+    dest: "{{ pghba_config_file }}"
+    owner: postgres
+    group: postgres
+    mode: '0700'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+# prepare passwordless access between servers
+# insert postgres hosts block
+- name: Insert hosts block
+  ansible.builtin.blockinfile:
+    path: "/etc/hosts"
+    marker: "# {mark} postgres nodes block"
+    block: |
+      {{ hosts_block }}
+  become: true
+  tags: configure_pgpool
+
+- name: Ensure .ssh directory exists for root
+  ansible.builtin.file:
+    path: /root/.ssh
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  become: true
+  tags: configure_pgpool
+
+- name: Ensure .ssh directory exists for postgres
+  ansible.builtin.file:
+    path: /var/lib/pgsql/.ssh
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: '0700'
+  become: true
+  tags: configure_pgpool
+
+- name: Install root private key for this host
+  ansible.builtin.copy:
+    dest: /root/.ssh/id_rsa
+    content: "{{ vault_pgpool_keys[inventory_hostname]['root_private'] }}"
+    owner: root
+    group: root
+    mode: '0600'
+  become: true
+  tags: configure_pgpool
+
+- name: Install root public key for this host
+  ansible.builtin.copy:
+    dest: /root/.ssh/id_rsa.pub
+    content: "{{ vault_pgpool_keys[inventory_hostname]['root_public'] }}"
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  tags: configure_pgpool
+
+- name: Install postgres private key for this host
+  ansible.builtin.copy:
+    dest: /var/lib/pgsql/.ssh/id_rsa
+    content: "{{ vault_pgpool_keys[inventory_hostname]['postgres_private'] }}"
+    owner: postgres
+    group: postgres
+    mode: '0600'
+  become: true
+  tags: configure_pgpool
+
+- name: Install postgres public key for this host
+  ansible.builtin.copy:
+    dest: /var/lib/pgsql/.ssh/id_rsa.pub
+    content: "{{ vault_pgpool_keys[inventory_hostname]['postgres_public'] }}"
+    owner: postgres
+    group: postgres
+    mode: '0644'
+  become: true
+  tags: configure_pgpool
+
+- name: Ensure all vault keys are present in root authorized_keys
+  ansible.builtin.blockinfile:
+    path: /root/.ssh/authorized_keys
+    create: yes
+    owner: root
+    group: root
+    mode: '0600'
+    block: |
+      {% for host, keys in vault_pgpool_keys.items() %}
+      {{ keys.root_public }}
+      {% endfor %}
+    marker: "# {mark} ANSIBLE MANAGED PGPOOL KEYS"
+  become: true
+  tags: configure_pgpool
+
+- name: Ensure postgres authorized_keys includes all vault keys
+  ansible.builtin.blockinfile:
+    path: /var/lib/pgsql/.ssh/authorized_keys
+    create: yes
+    owner: postgres
+    group: postgres
+    mode: '0600'
+    block: |
+      {% for host, keys in vault_pgpool_keys.items() %}
+      {{ keys.root_public }}
+      {{ keys.postgres_public }}
+      {% endfor %}
+    marker: "# {mark} ANSIBLE MANAGED PGPOOL KEYS"
+  become: true
+  become_user: postgres
+  tags: configure_pgpool
+
+- name: Ensure .ssh directory exists for postgres user
+  file:
+    path: /var/lib/pgsql/.ssh
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: '0700'
+  tags: configure_pgpool
+
+- name: Configure SSH client for Pgpool remote hosts
+  blockinfile:
+    path: /var/lib/pgsql/.ssh/config
+    owner: postgres
+    group: postgres
+    mode: '0600'
+    create: yes
+    block: |
+      Host *
+        StrictHostKeyChecking no
+        UserKnownHostsFile=/var/lib/pgsql/.ssh/known_hosts
+        LogLevel ERROR
+  tags: configure_pgpool
+
+- name: Ensure .ssh directory exists for root user
+  file:
+    path: /root/.ssh
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  tags: configure_pgpool
+
+- name: Configure SSH client for root remote hosts
+  blockinfile:
+    path: /root/.ssh/config
+    owner: root
+    group: root
+    mode: '0600'
+    create: yes
+    block: |
+      Host *
+        StrictHostKeyChecking no
+        UserKnownHostsFile=/root/.ssh/known_hosts
+        LogLevel ERROR
+  tags: configure_pgpool
+
+- name: Ensure postgres .pgpass is created
+  ansible.builtin.blockinfile:
+    path: /var/lib/pgsql/.pgpass
+    create: yes
+    owner: postgres
+    group: postgres
+    mode: '0600'
+    block: |
+      {{ pgpass_block }}
+    marker: "# {mark} ANSIBLE MANAGED POSTGRES PGPASS"
+  become: true
+  become_user: postgres
+  tags: configure_pgpool
+
+- name: Ensure root .pgpass is created
+  ansible.builtin.blockinfile:
+    path: /root/.pgpass
+    create: yes
+    owner: root
+    group: root
+    mode: '0600'
+    block: |
+      {{ pgpass_block }}
+    marker: "# {mark} ANSIBLE MANAGED root PGPASS"
+  become: true
+  tags: configure_pgpool
+
+
+# pgpool configuration
+- name: Determine pgpool node ID based on inventory_hostname
+  ansible.builtin.set_fact:
+    pgpool_node_id: "{{ pgpool_id | selectattr('name', 'equalto', inventory_hostname) | map(attribute='id') | first }}"
+  become: true
+  tags: configure_pgpool
+
+- name: Write pgpool_node_id file
+  ansible.builtin.copy:
+    dest: /etc/pgpool-II/pgpool_node_id
+    content: "{{ pgpool_node_id }}"
+    owner: postgres
+    group: postgres
+    mode: '0600'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+- name: send new pgpool.conf
+  template:
+    src: pgpool.conf.j2
+    dest: "{{ pgpool_dir }}/pgpool.conf"
+    owner: postgres
+    group: postgres
+    mode: '0600'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+- name: send new failover.sh
+  template:
+    src: failover.sh.j2
+    dest: "{{ pgpool_dir }}/failover.sh"
+    owner: postgres
+    group: postgres
+    mode: '0755'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+- name: send new follow_primary.sh
+  template:
+    src: follow_primary.sh.j2
+    dest: "{{ pgpool_dir }}/follow_primary.sh"
+    owner: postgres
+    group: postgres
+    mode: '0755'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+- name: prepare md5 pass for pgpool
+  ansible.builtin.command: pg_md5 {{ postgres_password_pcp }}
+  become: true
+  register: pgpool_md5_pass
+  tags: configure_pgpool
+
+- name: ensure pcp password is set
+  ansible.builtin.copy:
+    dest: "{{ pgpool_dir }}/pcp.conf"
+    content: "pgpool:{{ pgpool_md5_pass.stdout }}"
+    owner: postgres
+    group: postgres
+    mode: '0600'
+  become: true
+  tags: configure_pgpool
+
+- name: ensure .pcppass is created for postgres
+  ansible.builtin.copy:
+    dest: "{{ postgres_home_dir }}/.pcppass"
+    content: |
+      localhost:9898:pgpool:{{ postgres_password_pcp }}
+      {{ server_1.ip }}:9898:pgpool:{{ postgres_password_pcp }}
+      {{ server_2.ip }}:9898:pgpool:{{ postgres_password_pcp }}
+      {{ server_3.ip }}:9898:pgpool:{{ postgres_password_pcp }}
+      {{ pgpool_vip_ip }}:9898:pgpool:{{ postgres_password_pcp }}
+    owner: postgres
+    group: postgres
+    mode: '0600'
+  become: true
+  tags: configure_pgpool
+
+- name: ensure .pcppass is created for root
+  ansible.builtin.copy:
+    dest: "/root/.pcppass"
+    content: |
+      localhost:9898:pgpool:{{ postgres_password_pcp }}
+      {{ server_1.ip }}:9898:pgpool:{{ postgres_password_pcp }}
+      {{ server_2.ip }}:9898:pgpool:{{ postgres_password_pcp }}
+      {{ server_3.ip }}:9898:pgpool:{{ postgres_password_pcp }}
+      {{ pgpool_vip_ip }}:9898:pgpool:{{ postgres_password_pcp }}
+    owner: root
+    group: root
+    mode: '0600'
+  become: true
+  tags: configure_pgpool
+
+- name: send recovery_1st_stage
+  template:
+    src: recovery_1st_stage.j2
+    dest: "{{ postgres_data_dir }}/recovery_1st_stage"
+    owner: postgres
+    group: postgres
+    mode: '0755'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+- name: send pgpool_remote_start
+  template:
+    src: pgpool_remote_start.j2
+    dest: "{{ postgres_data_dir }}/pgpool_remote_start"
+    owner: postgres
+    group: postgres
+    mode: '0755'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+- name: Ensure pgpool_recovery extension is installed in template1
+  community.postgresql.postgresql_ext:
+    name: pgpool_recovery
+    db: template1
+    state: present
+  become: true
+  become_user: postgres
+  tags: configure_pgpool
+
+- name: send pool_hba.conf
+  template:
+    src: pool_hba.conf.j2
+    dest: "{{ pgpool_dir }}/pool_hba.conf"
+    owner: postgres
+    group: postgres
+    mode: '0600'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+- name: send encryption key .pgpoolkey
+  ansible.builtin.copy:
+    dest: "{{ postgres_home_dir }}/.pgpoolkey"
+    content: "{{ pgpool_encryption_key }}"
+    owner: postgres
+    group: postgres
+    mode: '0600'
+  become: true
+  tags: configure_pgpool
+
+# prepare tmp files to save passwords
+
+- name: create tmp pgpool pass file
+  ansible.builtin.copy:
+    dest: "/tmp/.tmp_pgpool_pass"
+    content: "pgpool:{{ postgres_password_pgpool }}"
+    owner: postgres
+    group: postgres
+    mode: '0600'
+  become: true
+  tags: configure_pgpool
+
+- name: create tmp postgres pass file
+  ansible.builtin.copy:
+    dest: "/tmp/.tmp_postgres_pass"
+    content: "postgres:{{ postgres_password_postgres }}"
+    owner: postgres
+    group: postgres
+    mode: '0600'
+  become: true
+  tags: configure_pgpool
+
+- name: to register user name and AES encrypted password in file pool_passwd for pgpool user
+  ansible.builtin.command: pg_enc -m -k {{ postgres_home_dir }}/.pgpoolkey -u pgpool -i /tmp/.tmp_pgpool_pass
+  become: true
+  become_user: postgres
+  tags: configure_pgpool
+
+- name: to register user name and AES encrypted password in file pool_passwd for postgres user
+  ansible.builtin.command: pg_enc -m -k {{ postgres_home_dir }}/.pgpoolkey -u postgres -i /tmp/.tmp_postgres_pass
+  become: true
+  become_user: postgres
+  tags: configure_pgpool
+
+- name: Remove pool_passwd file if it exists
+  ansible.builtin.file:
+    path: /tmp/{{ item }}"
+    state: absent
+  with_items: 
+    - .tmp_pgpool_pass
+    - .tmp_postgres_pass
+  become: true
+  tags: configure_pgpool
+
+- name: add postgres sudoers file
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/pgpool"
+    content: "{{ postgres_sudoers_block }}"
+    owner: root
+    group: root
+    mode: '0440'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+- name: send escalation.sh
+  template:
+    src: escalation.sh.j2
+    dest: "{{ pgpool_dir }}/escalation.sh"
+    owner: postgres
+    group: postgres
+    mode: '0755'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
+- name: Create a directory /var/log/pgpool_log if it does not exist
+  ansible.builtin.file:
+    path: /var/log/pgpool_log
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: '0755'
+  become: true
+  tags: configure_pgpool
+
+- name: send new /etc/sysconfig/pgpool
+  template:
+    src: pgpool.j2
+    dest: "/etc/sysconfig/pgpool"
+    owner: postgres
+    group: postgres
+    mode: '0755'
+    backup: true
+  become: true
+  tags: configure_pgpool
+
