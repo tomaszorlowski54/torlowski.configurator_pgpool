@@ -29,6 +29,14 @@ server_3:
     name: fg-db-3
     ip: 192.168.1.47
 
+# here should app servers ips be placed
+firewall_allow:
+  - ip: 192.168.1.45/32
+  - ip: 192.168.1.46/32
+  - ip: 192.168.1.47/32
+  - ip: 192.168.1.48/32
+  - ip: 192.168.1.49/32
+
 hosts_block: |
   {{ server_1.ip }} {{ server_1.name }}
   {{ server_2.ip }} {{ server_2.name }}

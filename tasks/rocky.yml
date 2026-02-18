@@ -5,7 +5,7 @@
     name: python3-psycopg2
     state: present
   become: true
-  tags: configure_pgpool
+  tags: configure_pgpool,configure_firewalld
 
 # prepare firewalld
 - name: Ensure PostgreSQL service is allowed
@@ -16,7 +16,7 @@
     immediate: yes
     zone: public
   become: true
-  tags: configure_pgpool
+  tags: configure_pgpool,configure_firewalld
 
 - name: Open Pgpool ports for subnet only
   ansible.posix.firewalld:
@@ -32,11 +32,21 @@
     - { port: 9694, protocol: udp }
     - { port: 5432, protocol: tcp }
   become: true
-  tags: configure_pgpool
+  tags: configure_pgpool,configure_firewalld
 
+- name: Open Pgpool port for other adresses
+  ansible.posix.firewalld:
+    rich_rule: 'rule family="ipv4" source address="{{ item.ip }}" port port="9999" protocol="tcp" accept'
+    permanent: true
+    state: enabled
+    immediate: yes
+    zone: public
+  with_items: "{{ firewall_allow }}"
+  become: true
+  tags: configure_pgpool,configure_firewalld
 
 
 - name: Reload firewalld to apply changes
   ansible.builtin.command: firewall-cmd --reload
   become: true
-  tags: configure_pgpool
+  tags: configure_pgpool,configure_firewalld

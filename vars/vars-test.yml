@@ -15,20 +15,29 @@ pghba_config_file: "{{ postgres_data_dir }}/pg_hba.conf"
 pgpool_service: "pgpool"
 pgpool_dir: /etc/pgpool-II
 
-pgpool_vip_ip: "192.168.1.48"
-pgpool_netmask: "192.168.1.0/24"
+pgpool_vip_ip: "10.64.11.53"
+pgpool_netmask: "10.64.11.0/24"
 pgpool_vip_interface: 'ens18'
 pgpool_vip_mask: '24'
 
 server_1:
     name: test-fg-db-1
-    ip: 192.168.1.45
+    ip: 10.64.11.54
 server_2:
     name: test-fg-db-2
-    ip: 192.168.1.46
+    ip: 10.64.11.55
 server_3:
     name: test-fg-db-3
-    ip: 192.168.1.47
+    ip: 10.64.11.56
+
+# here should app servers ips be placed
+firewall_allow:
+  - ip: 10.64.11.48/32
+  - ip: 10.64.11.50/32
+  - ip: 10.64.11.53/32
+  - ip: 10.64.11.54/32
+  - ip: 10.64.11.54/32
+  - ip: 10.64.11.56/32
 
 hosts_block: |
   {{ server_1.ip }} {{ server_1.name }}
